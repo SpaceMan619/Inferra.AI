@@ -38,7 +38,7 @@ The dashboard has seven sections:
 | --- | --- |
 | **Overview** | Mapbox satellite globe + searchable country selector + full country detail panel |
 | **Map** | Geographic infrastructure view with animated inference route arcs |
-| **Advisor** | 6-question deployment questionnaire — generates a ranked strategic brief with trade-offs |
+| **Advisor** | 8-question deployment questionnaire — generates a ranked strategic brief with trade-offs, plus an **AI analyst memo** (Claude) that explains and stress-tests the pick |
 | **Markets** | Card grid across all 30 markets — tier badges, founder insights, quick stats |
 | **Insights** | Live-computed readiness rankings, dimension leaders, aggregate signals |
 | **Compare** | Side-by-side radar chart overlaying 5 readiness dimensions for any two countries |
@@ -109,7 +109,7 @@ That's it. The `.env.example` file contains working credentials — no additiona
 
 ### Environment Variables
 
-All variables are public-facing by design (prefixed `NEXT_PUBLIC_`) and safe to commit.
+The `NEXT_PUBLIC_` variables are public-facing by design and safe to commit. The server-only variables below are secrets: set them in `.env.local` and in Vercel → Project → Settings → Environment Variables, never in the repo.
 
 | Variable | Description |
 | --- | --- |
@@ -117,6 +117,13 @@ All variables are public-facing by design (prefixed `NEXT_PUBLIC_`) and safe to 
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon/public key |
 | `NEXT_PUBLIC_SITE_URL` | Local origin — `http://localhost:3000` for local dev |
+| `ANTHROPIC_API_KEY` | **Server-only secret.** Claude API key for the AI analyst memo (`/api/ai/memo`). Without it the memo shows "not configured". |
+| `INFERRA_AI_MODEL` | Optional. Overrides the Claude model (default `claude-opus-5-5`). |
+| `CRON_SECRET` | Optional. If set, only Vercel Cron can call `/api/keepalive`. |
+
+### Staying awake
+
+Free Supabase projects pause after about a week without traffic, which breaks sign-in and the dashboard. `vercel.json` schedules a daily Vercel Cron call to `/api/keepalive`, which makes a small authenticated request to Supabase so the project never sits idle.
 
 ### Auth Note
 
@@ -157,7 +164,7 @@ src/
 │   ├── supabase/server.ts           # Server Supabase client (SSR cookies)
 │   ├── authErrors.ts                # Auth error sanitization
 │   └── passwordStrength.ts          # Password strength scoring utility
-├── middleware.ts                    # Route protection — gates /dashboard/*
+├── proxy.ts                         # Route protection — gates /dashboard/* (Next 16 proxy)
 └── types/index.ts                   # All TypeScript interfaces
 public/
 └── data/

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import type { BriefInputs, BriefResult } from "./advisorTypes";
+import AiAnalystMemo from "./AiAnalystMemo";
 
 const ACCENT = "#22c55e";
 
@@ -52,6 +53,7 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
 }
 
 export default function AdvisorResults({
+  inputs,
   result,
   onSave,
   onNewBrief,
@@ -147,6 +149,11 @@ export default function AdvisorResults({
             {result.strategySummary}
           </p>
         </Card>
+      </Section>
+
+      {/* ── AI analyst memo ── */}
+      <Section title="AI Analyst" delay={0.08}>
+        <AiAnalystMemo key={`${result.primaryMarket}-${result.strategyLabel}`} inputs={inputs} />
       </Section>
 
       {/* ── Ranked markets ── */}

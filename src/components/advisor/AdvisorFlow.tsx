@@ -15,7 +15,7 @@ import type {
 import { BLANK_INPUTS } from "./advisorTypes";
 
 const ACCENT = "#22c55e";
-const TOTAL_STEPS = 7;
+const TOTAL_STEPS = 9;
 
 interface Props {
   onComplete: (inputs: BriefInputs) => void;
@@ -84,10 +84,12 @@ const STEP_META = [
   { title: "Who are you?", sub: "Choose the role that best describes your perspective." },
   { title: "What are you deploying?", sub: "Select the workload type closest to your use case." },
   { title: "Which regions matter?", sub: "Select all target regions. Leave blank for pan-African." },
+  { title: "What are you building?", sub: "Optional. A sentence or two makes the AI analyst's memo specific to you." },
   { title: "Your top priorities", sub: "Click to rank up to 3 priorities in order of importance." },
   { title: "Hard constraints", sub: "Select any dealbreakers or must-haves for your deployment." },
   { title: "Data routing preference", sub: "Is it acceptable for inference to happen outside your target country?" },
   { title: "Speed vs. sovereignty", sub: "Where do you sit on the deployment philosophy spectrum?" },
+  { title: "Review your brief", sub: "Check your answers, then generate your deployment brief." },
 ];
 
 // ── Sub-components ─────────────────────────────────────────────────────────
@@ -223,6 +225,7 @@ function Step4({ inputs, setInputs }: { inputs: BriefInputs; setInputs: React.Di
         onChange={(e) => setInputs((prev) => ({ ...prev, projectDescription: e.target.value }))}
         placeholder="e.g. An AI-powered medical records platform targeting Kenyan and Nigerian hospitals…"
         rows={4}
+        maxLength={600}
         className="w-full rounded-2xl px-4 py-3 text-[13px] resize-none outline-none transition-all duration-200"
         style={{
           backgroundColor: "#fff",
@@ -233,7 +236,7 @@ function Step4({ inputs, setInputs }: { inputs: BriefInputs; setInputs: React.Di
         onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(34,47,48,0.12)"; e.currentTarget.style.boxShadow = "none"; }}
       />
       <p className="text-[11px] mt-2 font-light" style={{ color: "rgba(34,47,48,0.4)" }}>
-        This is optional. If provided, it personalises the strategy summary in your brief.
+        This is optional. If provided, it personalises the strategy summary and the AI analyst memo in your brief.
       </p>
     </div>
   );
@@ -457,6 +460,7 @@ function ReviewStep({ inputs }: { inputs: BriefInputs }) {
         <ReviewRow label="Persona" value={PERSONA_LABELS[inputs.persona ?? ""] ?? "—"} />
         <ReviewRow label="Workload" value={WORKLOAD_LABELS[inputs.workload ?? ""] ?? "—"} />
         <ReviewRow label="Regions" value={regions} />
+        <ReviewRow label="Project" value={inputs.projectDescription.trim() ? inputs.projectDescription.trim().slice(0, 120) : "Not described"} />
         <ReviewRow label="Priorities" value={priorities} />
         <ReviewRow label="Constraints" value={constraints} />
         <ReviewRow label="Route tolerance" value={inputs.routeTolerance ?? "—"} />
@@ -472,6 +476,7 @@ function canProceed(step: number, inputs: BriefInputs): boolean {
   if (step === 0) return !!inputs.persona;
   if (step === 1) return !!inputs.workload;
   if (step === 6) return !!inputs.routeTolerance;
+  if (step === 3) return inputs.projectDescription.length <= 600;
   return true; // all other steps are optional
 }
 
@@ -563,10 +568,12 @@ export default function AdvisorFlow({ onComplete, onCancel }: Props) {
             {step === 0 && <Step1 inputs={inputs} setInputs={setInputs} />}
             {step === 1 && <Step2 inputs={inputs} setInputs={setInputs} />}
             {step === 2 && <Step3 inputs={inputs} setInputs={setInputs} />}
-            {step === 3 && <Step5 inputs={inputs} setInputs={setInputs} />}
-            {step === 4 && <Step6 inputs={inputs} setInputs={setInputs} />}
-            {step === 5 && <Step7 inputs={inputs} setInputs={setInputs} />}
-            {step === 6 && <ReviewStep inputs={inputs} />}
+            {step === 3 && <Step4 inputs={inputs} setInputs={setInputs} />}
+            {step === 4 && <Step5 inputs={inputs} setInputs={setInputs} />}
+            {step === 5 && <Step6 inputs={inputs} setInputs={setInputs} />}
+            {step === 6 && <Step7 inputs={inputs} setInputs={setInputs} />}
+            {step === 7 && <Step8 inputs={inputs} setInputs={setInputs} />}
+            {step === 8 && <ReviewStep inputs={inputs} />}
           </motion.div>
         </AnimatePresence>
       </div>

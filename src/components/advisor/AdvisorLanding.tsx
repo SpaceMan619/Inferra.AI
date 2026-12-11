@@ -64,8 +64,8 @@ export default function AdvisorLanding({ savedBriefs, onStart, onDeleteBrief, on
             className="text-[15px] font-light leading-relaxed max-w-[540px]"
             style={{ color: "rgba(34,47,48,0.6)" }}
           >
-            Answer 6 questions about your constraints, priorities, and workload.
-            Get a strategic deployment brief with ranked markets, route recommendations, and tradeoffs — built from Inferra&apos;s readiness data.
+            Answer 8 short questions about your constraints, priorities, and workload.
+            Get a strategic deployment brief with ranked markets, route recommendations, and tradeoffs — built from Inferra&apos;s readiness data, plus an AI analyst memo that explains and stress-tests it.
           </p>
         </div>
 
