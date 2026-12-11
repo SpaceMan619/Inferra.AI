@@ -27,7 +27,7 @@ export const ROUTE_CONFIGS: RouteConfig[] = [
   // Hybrid-Edge → London (West Africa / Atlantic cables)
   { country: "Nigeria",     type: "Hybrid-Edge", dest: EUROPE_POPS.london },
   { country: "Ghana",       type: "Hybrid-Edge", dest: EUROPE_POPS.london },
-  { country: "Ivory Coast", type: "Hybrid-Edge", dest: EUROPE_POPS.london },
+  { country: "Côte d'Ivoire", type: "Hybrid-Edge", dest: EUROPE_POPS.london },
   { country: "Angola",      type: "Hybrid-Edge", dest: EUROPE_POPS.london },
 
   // Hybrid-Edge → Marseille (Indian Ocean / Mediterranean cables)

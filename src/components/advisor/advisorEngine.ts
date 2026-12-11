@@ -9,20 +9,34 @@ import type {
   WhyNotAlternative,
   Workload,
 } from "./advisorTypes";
+import {
+  cloudLevel,
+  gpuLevel,
+  isCloudRouted,
+  isLocalRouted,
+  parseRttMs,
+  residencyLevel,
+} from "./marketSignals";
 
 // ── Priority → data field mapping ────────────────────────────────────────
 
 function priorityScore(country: CountryData, priority: Priority): number {
   switch (priority) {
     case "Low latency": {
-      const rtt = parseFloat(String(country.est_rtt_to_europe_ms).replace(/[^0-9.]/g, ""));
-      if (isNaN(rtt)) return 40;
-      return Math.max(0, 100 - rtt / 3);
+      const rtt = parseRttMs(country.est_rtt_to_europe_ms);
+      if (rtt === null) return 40;
+      // ~30ms → ~93, ~100ms → ~70, ~200ms → ~37
+      return Math.max(0, Math.min(100, 103 - rtt / 3));
     }
-    case "Local data residency":
-      return country.data_residency_constraint === "None" ? 90
-        : country.data_residency_constraint === "Emerging" ? 60
-        : 30;
+    case "Local data residency": {
+      // Rewards markets where keeping data in-country is both legally
+      // expected and practically possible (local compute to keep it on).
+      const level = residencyLevel(country);
+      const gpu = gpuLevel(country);
+      const legal = level === "strict" ? 90 : level === "moderate" ? 70 : level === "light" ? 50 : 20;
+      const practical = gpu === "strong" ? 100 : gpu === "some" ? 70 : gpu === "minimal" ? 40 : 10;
+      return legal * 0.5 + practical * 0.5;
+    }
     case "Strong policy clarity":
       return country.scores.policy ?? 0;
     case "Access to compute":
@@ -41,8 +55,11 @@ function priorityScore(country: CountryData, priority: Priority): number {
       return country.scores.connectivity ?? 0;
     case "Ecosystem strength":
       return country.scores.ecosystem ?? 0;
-    case "Institutional trust":
-      return country.scores.policy ?? 0;
+    case "Institutional trust": {
+      const cloud = cloudLevel(country);
+      const cloudTrust = cloud === "full" ? 95 : cloud === "edge" ? 60 : 25;
+      return (country.scores.policy ?? 0) * 0.6 + cloudTrust * 0.4;
+    }
   }
 }
 
@@ -52,17 +69,22 @@ function constraintPenalty(country: CountryData, inputs: BriefInputs): number {
   let penalty = 0;
   for (const c of inputs.constraints) {
     switch (c) {
-      case "Data must stay in-country":
-        if (country.data_residency_constraint === "Strict") penalty -= 0;
-        else if (country.data_residency_constraint === "None") penalty -= 25;
-        else penalty -= 10;
+      case "Data must stay in-country": {
+        // In-country inference needs in-country compute.
+        const gpu = gpuLevel(country);
+        if (gpu === "none") penalty -= 35;
+        else if (gpu === "minimal") penalty -= 20;
+        else if (gpu === "some") penalty -= 5;
+        if (residencyLevel(country) === "none") penalty -= 10;
         break;
+      }
       case "Sensitive or regulated data":
         if ((country.scores.policy ?? 0) < 50) penalty -= 20;
         break;
       case "Need enterprise or government trust":
-        if (country.cloud_maturity === "Nascent") penalty -= 30;
-        else if (country.cloud_maturity === "Emerging") penalty -= 10;
+        if (cloudLevel(country) === "early") penalty -= 25;
+        else if (cloudLevel(country) === "edge") penalty -= 8;
+        if ((country.scores.policy ?? 0) < 50) penalty -= 10;
         break;
       case "Low budget":
         if (country.ops_friction === "High") penalty -= 20;
@@ -74,8 +96,12 @@ function constraintPenalty(country: CountryData, inputs: BriefInputs): number {
         if ((country.scores.ecosystem ?? 0) < 40) penalty -= 20;
         break;
       case "Need GPU access soon":
-        if (country.ai_compute_availability === "None" || country.ai_compute_availability === "Very Limited") penalty -= 35;
-        else if (country.ai_compute_availability === "Limited") penalty -= 15;
+        {
+          const gpu = gpuLevel(country);
+          if (gpu === "none") penalty -= 40;
+          else if (gpu === "minimal") penalty -= 25;
+          else if (gpu === "some") penalty -= 8;
+        }
         break;
       case "Need cross-border scalability":
         if ((country.scores.connectivity ?? 0) < 50) penalty -= 20;
@@ -87,20 +113,38 @@ function constraintPenalty(country: CountryData, inputs: BriefInputs): number {
 
 // ── Sovereignty / route bonus ─────────────────────────────────────────────
 
+/**
+ * Combines the speed-vs-sovereignty slider with the routing answer.
+ * "No, it needs to be local" pulls toward sovereignty; "Yes, that is fine"
+ * pulls toward speed. Returns 0 (launch fast) to 4 (max sovereignty).
+ */
+export function effectiveSovereignty(inputs: BriefInputs): number {
+  let s: number = inputs.sovereigntySlider;
+  if (inputs.routeTolerance === "No, it needs to be local") s = Math.max(s, 3);
+  else if (inputs.routeTolerance === "Yes, that is fine" && s === 2) s = 1.5;
+  else if (inputs.routeTolerance === "Only temporarily" && s < 2) s = 2;
+  return s;
+}
+
 function sovereigntyBonus(country: CountryData, inputs: BriefInputs): number {
-  const slider = inputs.sovereigntySlider; // 0=speed, 4=sovereignty
-  if (slider >= 3) {
-    // Prefer local route
+  const s = effectiveSovereignty(inputs); // 0=speed, 4=sovereignty
+  if (s >= 3) {
+    // Prefer markets that can actually host inference locally
     let bonus = 0;
-    if (country.primary_inference_route?.toLowerCase().includes("local")) bonus += 15;
-    if (country.data_residency_constraint === "Strict") bonus += 10;
+    if (isLocalRouted(country)) bonus += 15;
+    const gpu = gpuLevel(country);
+    if (gpu === "strong") bonus += 10;
+    else if (gpu === "some") bonus += 5;
+    else if (gpu === "none") bonus -= 10;
+    if (residencyLevel(country) === "strict") bonus += 5;
     return bonus;
   }
-  if (slider <= 1) {
-    // Prefer speed
+  if (s < 2) {
+    // Prefer speed: low friction and good cloud reach
     let bonus = 0;
     if (country.ops_friction === "Low") bonus += 15;
-    if (country.primary_inference_route?.toLowerCase().includes("cloud")) bonus += 10;
+    else if (country.ops_friction === "Medium") bonus += 5;
+    if (isCloudRouted(country) && cloudLevel(country) !== "early") bonus += 8;
     return bonus;
   }
   return 0;
@@ -108,10 +152,17 @@ function sovereigntyBonus(country: CountryData, inputs: BriefInputs): number {
 
 // ── Region filter ─────────────────────────────────────────────────────────
 
+function isOpenRegionChoice(inputs: BriefInputs): boolean {
+  return (
+    inputs.regions.length === 0 ||
+    inputs.regions.includes("Pan-African") ||
+    inputs.regions.includes("Global but Africa-focused")
+  );
+}
+
 function regionMatch(country: CountryData, inputs: BriefInputs): boolean {
-  if (inputs.regions.length === 0) return true;
-  if (inputs.regions.includes("Pan-African") || inputs.regions.includes("Global but Africa-focused")) return true;
-  return inputs.regions.some((r) => country.region.toLowerCase().includes(r.toLowerCase().replace(" africa", "")));
+  if (isOpenRegionChoice(inputs)) return true;
+  return inputs.regions.some((r) => country.region.toLowerCase() === r.toLowerCase());
 }
 
 // ── Master score ──────────────────────────────────────────────────────────
@@ -132,8 +183,8 @@ function scoreCountry(country: CountryData, inputs: BriefInputs): number {
   // Fallback: use readiness_score if no priorities
   if (inputs.rankedPriorities.length === 0) score = country.readiness_score;
 
-  // Region boost
-  if (regionMatch(country, inputs)) score += 8;
+  // Region: a named region is a strong preference, not a tiebreaker
+  if (!isOpenRegionChoice(inputs)) score += regionMatch(country, inputs) ? 12 : -20;
 
   // Sovereignty/route
   score += sovereigntyBonus(country, inputs);
@@ -141,7 +192,7 @@ function scoreCountry(country: CountryData, inputs: BriefInputs): number {
   // Constraints
   score += constraintPenalty(country, inputs);
 
-  return Math.max(0, Math.round(score));
+  return Math.max(0, Math.min(100, Math.round(score)));
 }
 
 // ── Confidence ────────────────────────────────────────────────────────────
@@ -179,10 +230,10 @@ function deriveConfidence(
 
 function deriveStrategyLabel(inputs: BriefInputs, topMarket: CountryData): string {
   const region = topMarket.region;
-  const slider = inputs.sovereigntySlider;
+  const slider = effectiveSovereignty(inputs);
   const hasDataResidency = inputs.constraints.includes("Data must stay in-country");
   const hasPolicy = inputs.rankedPriorities.some((p) => p.priority === "Strong policy clarity" && p.rank === 1);
-  const wantsSpeed = slider <= 1;
+  const wantsSpeed = slider < 2;
   const wantsSovereignty = slider >= 3;
 
   if (hasDataResidency && wantsSovereignty) return "Sovereignty-Balanced Rollout";
@@ -197,7 +248,7 @@ function deriveStrategyLabel(inputs: BriefInputs, topMarket: CountryData): strin
 
 function deriveRoute(country: CountryData, inputs: BriefInputs): { route: string; explanation: string; compromise: string } {
   const local = country.primary_inference_route;
-  const slider = inputs.sovereigntySlider;
+  const slider = effectiveSovereignty(inputs);
 
   if (slider >= 3 || inputs.constraints.includes("Data must stay in-country")) {
     return {
@@ -206,7 +257,7 @@ function deriveRoute(country: CountryData, inputs: BriefInputs): { route: string
       compromise: "Higher latency for users outside the region and limited burst capacity vs cloud.",
     };
   }
-  if (slider <= 1) {
+  if (slider < 2) {
     return {
       route: "Regional cloud-first",
       explanation: `For fastest time-to-deployment, route inference through the nearest cloud region with ${country.country} as your primary market anchor.`,
@@ -277,9 +328,9 @@ function deriveRisks(winner: CountryData, inputs: BriefInputs): string[] {
   const risks: string[] = [];
   if ((winner.scores.compute ?? 0) < 50) risks.push("Policy signal is positive but compute depth remains shallow — capacity constraints may emerge at scale.");
   if (winner.ops_friction === "High") risks.push("Operational friction is high — budget additional time and cost for local setup and partnerships.");
-  if (inputs.sovereigntySlider <= 1 && winner.data_residency_constraint !== "None") risks.push("Faster deployment via cloud-first routing may conflict with future data residency requirements.");
+  if (effectiveSovereignty(inputs) < 2 && residencyLevel(winner) !== "none" && residencyLevel(winner) !== "light") risks.push("Faster deployment via cloud-first routing may conflict with future data residency requirements.");
   if ((winner.scores.policy ?? 0) < 50) risks.push("Policy environment is still maturing — regulatory clarity may shift during your deployment window.");
-  if (inputs.constraints.includes("Need GPU access soon") && winner.ai_compute_availability === "Limited") risks.push("GPU access is limited — plan for cloud-based compute augmentation in the near term.");
+  if ((inputs.constraints.includes("Need GPU access soon") || inputs.constraints.includes("Data must stay in-country")) && (gpuLevel(winner) === "minimal" || gpuLevel(winner) === "none")) risks.push("GPU access is limited — plan for cloud-based compute augmentation in the near term.");
   if (risks.length === 0) risks.push("No critical blockers identified, but monitor regional policy developments closely as the AI regulatory landscape across Africa is actively evolving.");
   return risks.slice(0, 3);
 }
@@ -290,7 +341,7 @@ export function generateBrief(inputs: BriefInputs, countries: CountryData[]): Br
   // Score all countries
   const scored = countries
     .map((c) => ({ country: c, score: scoreCountry(c, inputs) }))
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => b.score - a.score || b.country.readiness_score - a.country.readiness_score);
 
   const top3Countries = scored.slice(0, 3).map((s) => s.country);
   const winner = top3Countries[0];
@@ -343,7 +394,7 @@ export function generateBrief(inputs: BriefInputs, countries: CountryData[]): Br
     givens: [
       route.compromise,
       (winner.scores.compute ?? 0) < 60 ? "Limited local compute — cloud augmentation likely required." : "Cloud dependency for burst workloads.",
-      inputs.sovereigntySlider >= 3 ? "Sovereignty-first approach may slow initial deployment speed." : "Speed-first approach may require revisiting data residency later.",
+      effectiveSovereignty(inputs) >= 3 ? "Sovereignty-first approach may slow initial deployment speed." : "Speed-first approach may require revisiting data residency later.",
     ],
     whyNotAlternatives: deriveWhyNots(scored, top3Countries, inputs),
     risks: deriveRisks(winner, inputs),
