@@ -10,7 +10,7 @@ Compute · Connectivity · Power · Policy — across 30 markets, built for foun
 
 ### [▶ Live demo: inferra-ai.vercel.app](https://inferra-ai.vercel.app)
 
-[![Inferra AI home page](docs/screenshot.png)](https://inferra-ai.vercel.app)
+[![Inferra AI home page](.github/assets/screenshot.png)](https://inferra-ai.vercel.app)
 
 <br />
 
