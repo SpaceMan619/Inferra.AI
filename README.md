@@ -8,6 +8,10 @@
 
 Compute · Connectivity · Power · Policy — across 30 markets, built for founders and investors.
 
+### [▶ Live demo: inferra-ai.vercel.app](https://inferra-ai.vercel.app)
+
+[![Inferra AI home page](docs/screenshot.png)](https://inferra-ai.vercel.app)
+
 <br />
 
 [![Next.js](https://img.shields.io/badge/Next.js_16-black?style=flat-square&logo=next.js)](https://nextjs.org)
